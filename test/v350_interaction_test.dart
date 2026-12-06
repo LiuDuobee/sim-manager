@@ -12,7 +12,6 @@ import 'package:sim_manager/features/cards/lifeline.dart';
 import 'package:sim_manager/features/globe/topojson.dart';
 import 'package:sim_manager/features/hud/hud_theme.dart';
 import 'package:sim_manager/main.dart';
-import 'package:sim_manager/models/sim_card.dart';
 import 'package:sim_manager/pages/home_page.dart';
 import 'package:sim_manager/pages/sim_form_page.dart';
 import 'package:sim_manager/services/card_photo_parser.dart';
