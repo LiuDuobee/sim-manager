@@ -295,6 +295,32 @@ void main() {
       expect(
           find.byKey(const Key('renewal-checkin-sim-cn-cmcc')), findsOneWidget);
     });
+
+    testWidgets('a Time River jump returns to the card stack', (tester) async {
+      await pumpApp(tester, phone: true);
+      await toVault(tester);
+      await tester.tap(find.byKey(const Key('vault-dot-1')));
+      await frames(tester, 6);
+      expect(find.byKey(const Key('renewal-list')), findsOneWidget);
+      final chip = find
+          .descendant(
+              of: find.byKey(const Key('time-river')),
+              matching: find.byWidgetPredicate((w) =>
+                  w.key is ValueKey<String> &&
+                  (w.key! as ValueKey<String>).value.startsWith('river-sim-')))
+          .first;
+      final id = RegExp(r'^river-(.+)-(deadline|reminder)-\d+$')
+          .firstMatch((tester.widget(chip).key! as ValueKey<String>).value)!
+          .group(1)!;
+      await tester.ensureVisible(chip);
+      await frames(tester);
+      await tester.tap(chip);
+      await frames(tester, 10);
+      expect(find.byKey(const Key('renewal-list')), findsNothing);
+      expect(
+          find.byKey(ValueKey('flip-card-$id')).hitTestable(), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
   });
 
   group('C3 lifeline', () {

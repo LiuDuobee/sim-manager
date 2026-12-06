@@ -1479,6 +1479,7 @@ class _HomePageState extends State<HomePage> {
         _kindFilter = null;
         _search.clear();
       }
+      _vaultPage = 0;
       _stackOpen = card.id;
       _focused = card.id;
     });
