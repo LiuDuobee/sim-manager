@@ -5,6 +5,7 @@ import '../features/hud/hud_theme.dart';
 import '../features/hud/motion.dart';
 import '../models/medium.dart';
 import '../models/sim_card.dart';
+import '../features/cards/card_photo_scan.dart';
 import '../features/cards/iccid_scanner.dart';
 import '../services/carrier_presets.dart';
 import '../services/region_catalog.dart';
@@ -378,6 +379,26 @@ class _SimFormPageState extends State<SimFormPage> {
     if (iccid != null && mounted) setState(() => _iccid.text = iccid);
   }
 
+  /// Fills what the photo showed; empty fields only for carrier / region so
+  /// typed values win. Saving stays the user's call.
+  Future<void> _recognizePhoto() async {
+    final r = await recognizeCardPhoto(context);
+    if (r == null || !mounted) return;
+    setState(() {
+      if (r.phone != null) _phone.text = r.phone!;
+      if (r.iccid != null) _iccid.text = r.iccid!;
+      if (r.carrier != null && _carrier.text.trim().isEmpty) {
+        if (r.countryCode != null && _init == null) {
+          _country.text = r.countryCode!;
+          _currency.text = regionFor(r.countryCode!).currency;
+        }
+        _selectCarrier(RegionCarrier(r.carrier!, r.presetId ?? ''));
+      }
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已填入识别结果，请核对后再保存')));
+  }
+
   Widget _tagsEditor() {
     final all = normalizeTags([...tagPresets, ..._tags]);
     return SizedBox(
@@ -624,6 +645,15 @@ class _SimFormPageState extends State<SimFormPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     section('基础信息', [
+                      SizedBox(
+                        width: _wide,
+                        child: OutlinedButton.icon(
+                          key: const Key('photo-recognize'),
+                          onPressed: _recognizePhoto,
+                          icon: const Icon(Icons.document_scanner_outlined),
+                          label: const Text('拍包装/卡托识别'),
+                        ),
+                      ),
                       _field(_carrier, '运营商 *',
                           key: const Key('field-carrier'),
                           validator: (v) =>

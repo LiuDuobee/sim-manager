@@ -16,6 +16,7 @@ class CarrierPreset {
     required this.billingCycle,
     required this.action,
     required this.rechargeUrl,
+    this.grace,
   });
 
   final String id;
@@ -29,6 +30,10 @@ class CarrierPreset {
   final BillingCycle billingCycle;
   final String action;
   final String rechargeUrl;
+
+  /// What happens after the deadline passes; null when no published source
+  /// was found (left empty rather than guessed).
+  final GraceInfo? grace;
 
   /// Same formula as [SimCard.annualCost].
   double get annualCost => SimCard(
@@ -58,6 +63,17 @@ class CarrierPreset {
       );
 }
 
+/// Post-expiry guidance shown on an expired card: how long the carrier
+/// keeps the number and how to get it back, with where that comes from.
+class GraceInfo {
+  const GraceInfo(
+      {required this.period, required this.recovery, required this.source});
+
+  final String period;
+  final String recovery;
+  final String source;
+}
+
 const carrierPresets = <CarrierPreset>[
   CarrierPreset(
     id: 'giffgaff',
@@ -71,6 +87,13 @@ const carrierPresets = <CarrierPreset>[
     billingCycle: BillingCycle.payGo,
     action: '每 180 天内一次计费活动（发 1 条短信 £0.30 / 通话 / 充值）',
     rechargeUrl: 'https://www.giffgaff.com/top-up',
+    grace: GraceInfo(
+      period: '连续 6 个月未使用即停用 SIM（提前约 1 个月、5 天邮件提醒）；停用后无法重新激活',
+      recovery:
+          '停用后 30 天内联系客服申请 PAC 码，把号码转到其他运营商可保号；超过 30 天号码回收无法找回。剩余余额 90 天内可找客服退款',
+      source:
+          'https://help.giffgaff.com/en/articles/242797-understanding-why-your-number-has-been-deactivated',
+    ),
   ),
   CarrierPreset(
     id: 'club-sim',
@@ -97,6 +120,12 @@ const carrierPresets = <CarrierPreset>[
     billingCycle: BillingCycle.payGo,
     action: '180 天内购买一次付费 Topping（或产生通话/短信计费）',
     rechargeUrl: 'https://povo.jp/',
+    grace: GraceInfo(
+      period:
+          '180 天内无有效 Topping（且通话/短信等计费未超 ¥660 含税）即利用停止；停止后 30 天内未购买 Topping 则依次解约',
+      recovery: '利用停止后 30 天内购买有效 Topping 可恢复使用；解约后号码无法恢复',
+      source: 'https://povo.jp/notice/20211108_00.html',
+    ),
   ),
   CarrierPreset(
     id: 'tmobile-paygo',

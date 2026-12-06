@@ -28,10 +28,13 @@ import '../services/ics_export.dart';
 import '../services/seed_cards.dart';
 import '../services/sim_repository.dart';
 import '../services/time_river.dart';
+import '../services/region_catalog.dart';
+import '../services/vault_order.dart';
 import '../services/update/update_logic.dart';
 import '../services/update/update_services.dart';
 import 'media_page.dart';
 import 'backup_page.dart';
+import 'form_pickers.dart';
 import 'sim_form_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -45,6 +48,12 @@ class HomePage extends StatefulWidget {
 
   @override
   State<HomePage> createState() => _HomePageState();
+
+  /// Card ids in the order last dragged (long-press); absent = by deadline.
+  static const manualOrderPrefsKey = 'simvault.manualOrder';
+
+  /// ISO-2 region chosen in 「我现在在」; absent = none.
+  static const hereRegionPrefsKey = 'simvault.hereRegion';
 }
 
 class _HomePageState extends State<HomePage> {
@@ -74,6 +83,10 @@ class _HomePageState extends State<HomePage> {
   CardKind? _kindFilter;
   String? _focused;
   bool _maskNumbers = false;
+  List<String>? _manualOrder;
+  String? _hereRegion;
+  int _vaultPage = 0;
+  double _pagerDrag = 0;
   final _cardKeys = <String, GlobalKey>{};
   final _desktopScroll = ScrollController();
 
@@ -109,7 +122,15 @@ class _HomePageState extends State<HomePage> {
     });
     SharedPreferences.getInstance().then((p) {
       final v = p.getBool(privacyPrefsKey) ?? false;
-      if (mounted && v != _maskNumbers) setState(() => _maskNumbers = v);
+      final order = p.getStringList(HomePage.manualOrderPrefsKey);
+      final here = p.getString(HomePage.hereRegionPrefsKey);
+      if (mounted) {
+        setState(() {
+          _maskNumbers = v;
+          _manualOrder = order;
+          _hereRegion = here;
+        });
+      }
     });
     if (widget.updates != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _autoCheckUpdate());
@@ -178,6 +199,44 @@ class _HomePageState extends State<HomePage> {
         ...c.boundServices
       ].any((s) => s.toLowerCase().contains(q));
     }).toList();
+  }
+
+  VaultArrangement _arrange(List<SimCard> cards) =>
+      arrangeVault(cards, manualOrder: _manualOrder, hereRegion: _hereRegion);
+
+  bool _isLocal(SimCard c) =>
+      _hereRegion != null && c.countryCode.toUpperCase() == _hereRegion;
+
+  /// Drops [dragged] onto [target]'s slot; the result becomes the manual
+  /// order (over every live card, not just the filtered ones).
+  Future<void> _reorder(String dragged, String target) async {
+    final base = [
+      for (final c in arrangeVault(_cards, manualOrder: _manualOrder).active)
+        c.id
+    ];
+    final next = moveInOrder(base, dragged, target);
+    if (identical(next, base)) return;
+    Haptics.tick();
+    setState(() => _manualOrder = next);
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(HomePage.manualOrderPrefsKey, next);
+  }
+
+  Future<void> _restoreAutoOrder() async {
+    setState(() => _manualOrder = null);
+    final p = await SharedPreferences.getInstance();
+    await p.remove(HomePage.manualOrderPrefsKey);
+    _toast('已恢复按到期日排序');
+  }
+
+  Future<void> _setHereRegion(String? code) async {
+    setState(() => _hereRegion = code?.toUpperCase());
+    final p = await SharedPreferences.getInstance();
+    if (code == null) {
+      await p.remove(HomePage.hereRegionPrefsKey);
+    } else {
+      await p.setString(HomePage.hereRegionPrefsKey, code.toUpperCase());
+    }
   }
 
   Future<void> _writes = Future.value();
@@ -668,9 +727,7 @@ class _HomePageState extends State<HomePage> {
                                 )),
                             _searchBar(filtered.length),
                             const SizedBox(height: 14),
-                            _stackMode && filtered.isNotEmpty
-                                ? _cardStack(filtered)
-                                : _gallery(filtered),
+                            _vaultPager(filtered),
                             _archiveSection(),
                           ])),
                 ],
@@ -1515,6 +1572,41 @@ class _HomePageState extends State<HomePage> {
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheet) => SafeArea(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                key: const Key('here-region'),
+                leading: const Icon(Icons.push_pin_outlined),
+                title: Text(_hereRegion == null
+                    ? '我现在在：未设置'
+                    : '我现在在：${regionName(_hereRegion!)}'),
+                subtitle: const Text('手动选择所在地区，该地区的卡置顶并标「当地」；不使用定位'),
+                trailing: _hereRegion == null
+                    ? null
+                    : IconButton(
+                        key: const Key('here-clear'),
+                        tooltip: '清除',
+                        icon: const Icon(Icons.close),
+                        onPressed: () async {
+                          await _setHereRegion(null);
+                          setSheet(() {});
+                        }),
+                onTap: () async {
+                  final r = await showRegionPicker(ctx);
+                  if (r == null) return;
+                  await _setHereRegion(r.code);
+                  setSheet(() {});
+                },
+              ),
+              if (_manualOrder != null)
+                ListTile(
+                  key: const Key('settings-restore-order'),
+                  leading: const Icon(Icons.sort),
+                  title: const Text('恢复按到期日排序'),
+                  subtitle: const Text('清除长按拖动保存的手动顺序'),
+                  onTap: () async {
+                    await _restoreAutoOrder();
+                    setSheet(() {});
+                  },
+                ),
               SwitchListTile(
                 key: const Key('privacy-switch'),
                 title: const Text('提醒隐私：隐藏完整号码'),
@@ -1556,6 +1648,7 @@ class _HomePageState extends State<HomePage> {
         key: ValueKey('flip-card-${card.id}'),
         card: card,
         highlighted: _slot != null || _focused == card.id,
+        local: _isLocal(card),
         onSmsRenewal: () => _smsRenewal(card),
         onCheckIn: () => _checkIn(card),
         onEdit: () => _openForm(initial: card),
@@ -1577,17 +1670,335 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
     }
+    final arranged = _arrange(cards);
     return LayoutBuilder(builder: (context, c) {
       final cols = math.max(1, ((c.maxWidth + 16) / (380 + 16)).floor());
       final w = (c.maxWidth - 16 * (cols - 1)) / cols;
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
-        children: [
-          for (final card in cards) SizedBox(width: w, child: _flipCard(card)),
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (arranged.active.isNotEmpty) ...[
+          _orderBar(),
+          const SizedBox(height: 10),
+          Wrap(
+            key: const Key('vault-active'),
+            spacing: 16,
+            runSpacing: 16,
+            children: [
+              for (final card in arranged.active)
+                SizedBox(width: w, child: _draggableCard(card, w)),
+            ],
+          ),
         ],
-      );
+        _expiredGroup(arranged.expired, w),
+      ]);
     });
+  }
+
+  /// 「按到期日排序」 or, after a drag, 「手动排序」 with the way back.
+  Widget _orderBar() {
+    final h = context.hud;
+    final manual = _manualOrder != null;
+    return Row(key: const Key('order-bar'), children: [
+      Icon(manual ? Icons.drag_indicator : Icons.sort, size: 16, color: h.dim),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(manual ? '手动排序 · 长按拖动调整' : '按到期日排序 · 长按卡片可拖动排序',
+            style: TextStyle(fontSize: 12, color: h.muted)),
+      ),
+      if (manual)
+        TextButton.icon(
+          key: const Key('restore-auto-order'),
+          onPressed: _restoreAutoOrder,
+          icon: const Icon(Icons.restart_alt, size: 16),
+          label: const Text('恢复按到期排序'),
+        ),
+    ]);
+  }
+
+  /// Long-press a card to lift it, drop it on another card to take its
+  /// place. The order is saved and wins over deadline sorting.
+  Widget _draggableCard(SimCard card, double width) => DragTarget<String>(
+        key: Key('drop-${card.id}'),
+        onWillAcceptWithDetails: (d) => d.data != card.id,
+        onAcceptWithDetails: (d) => _reorder(d.data, card.id),
+        builder: (context, candidates, _) => LongPressDraggable<String>(
+          key: Key('drag-${card.id}'),
+          data: card.id,
+          hapticFeedbackOnStart: true,
+          feedback: _dragFeedback(card, width),
+          childWhenDragging: Opacity(opacity: .3, child: _flipCard(card)),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: candidates.isEmpty
+                  ? null
+                  : Border.all(color: context.hud.sky, width: 2),
+            ),
+            child: _flipCard(card),
+          ),
+        ),
+      );
+
+  Widget _dragFeedback(SimCard c, double width) => Material(
+        color: Colors.transparent,
+        child: Opacity(
+          opacity: .9,
+          child: SizedBox(width: width, child: _peekBody(c)),
+        ),
+      );
+
+  /// Expired cards: greyed, in their own group after every live card.
+  Widget _expiredGroup(List<SimCard> expired, double width) {
+    if (expired.isEmpty) return const SizedBox.shrink();
+    final h = context.hud;
+    return Padding(
+      key: const Key('expired-group'),
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.history_toggle_off, size: 16, color: h.rose),
+          const SizedBox(width: 6),
+          Text('已过期 · ${expired.length} 张',
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w800, color: h.rose)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('打开护照查看宽限期与恢复办法',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: h.dim)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Wrap(spacing: 16, runSpacing: 16, children: [
+          for (final card in expired)
+            SizedBox(
+              key: Key('expired-${card.id}'),
+              width: width,
+              child: ColorFiltered(
+                  colorFilter: _greyscale,
+                  child: Opacity(opacity: .75, child: _flipCard(card))),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  /// Mobile: 卡叠 ⇄ 续费清单, switched by tapping the dots or a horizontal
+  /// swipe on the dots bar / the card area's edge strips only, so vertical
+  /// scrolling and tapping cards never trigger it.
+  Widget _vaultPager(List<SimCard> filtered) {
+    final h = context.hud;
+    void go(int page) {
+      if (page == _vaultPage) return;
+      Haptics.tick();
+      setState(() => _vaultPage = page);
+    }
+
+    void dragStart(DragStartDetails _) => _pagerDrag = 0;
+    void dragUpdate(DragUpdateDetails d) => _pagerDrag += d.primaryDelta ?? 0;
+    void dragEnd(DragEndDetails d) {
+      final v = d.primaryVelocity ?? 0;
+      if (_pagerDrag < -40 || v < -300) go(1);
+      if (_pagerDrag > 40 || v > 300) go(0);
+    }
+
+    Widget edge(String side) => GestureDetector(
+          key: Key('vault-edge-$side'),
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: dragStart,
+          onHorizontalDragUpdate: dragUpdate,
+          onHorizontalDragEnd: dragEnd,
+          child: const SizedBox(width: 22),
+        );
+
+    Widget dot(int i, String label) {
+      final on = _vaultPage == i;
+      return InkWell(
+        key: Key('vault-dot-$i'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => go(i),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedContainer(
+              duration: Motion.of(context, Motion.short),
+              width: on ? 18 : 7,
+              height: 7,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                color: on ? h.sky : h.dim.withValues(alpha: .6),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                    color: on ? null : h.muted)),
+          ]),
+        ),
+      );
+    }
+
+    final page = _vaultPage == 0
+        ? KeyedSubtree(
+            key: const ValueKey('vault-page-stack'),
+            child: _stackMode && filtered.isNotEmpty
+                ? _stackWithExpired(filtered)
+                : _gallery(filtered))
+        : KeyedSubtree(
+            key: const ValueKey('vault-page-renewal'),
+            child: _renewalList(filtered));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      GestureDetector(
+        key: const Key('vault-pager-dots'),
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: dragStart,
+        onHorizontalDragUpdate: dragUpdate,
+        onHorizontalDragEnd: dragEnd,
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          dot(0, '卡叠'),
+          const SizedBox(width: 8),
+          dot(1, '续费清单'),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Stack(children: [
+        AnimatedSwitcher(
+          duration: Motion.of(context, Motion.medium),
+          transitionBuilder: (child, a) {
+            final fromRight = child.key == const ValueKey('vault-page-renewal');
+            return SlideTransition(
+              position: Tween(
+                      begin: Offset(fromRight ? .25 : -.25, 0),
+                      end: Offset.zero)
+                  .animate(
+                      CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+              child: FadeTransition(opacity: a, child: child),
+            );
+          },
+          layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previous, if (current != null) current]),
+          child: page,
+        ),
+        Positioned(left: 0, top: 0, bottom: 0, child: edge('left')),
+        Positioned(right: 0, top: 0, bottom: 0, child: edge('right')),
+      ]),
+    ]);
+  }
+
+  Widget _stackWithExpired(List<SimCard> cards) {
+    final arranged = _arrange(cards);
+    return LayoutBuilder(
+      builder: (context, c) =>
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (arranged.active.isNotEmpty) _cardStack(arranged.active),
+        _expiredGroup(arranged.expired, c.maxWidth),
+      ]),
+    );
+  }
+
+  /// 续费清单: every tracked card by deadline, what to do and a check-in.
+  Widget _renewalList(List<SimCard> cards) {
+    final h = context.hud;
+    final arranged = _arrange(cards);
+    final due = [
+      for (final c in arranged.active)
+        if (c.hasDeadline) c
+    ]..sort(compareByDeadline);
+    Widget row(SimCard c, {bool expired = false}) {
+      final days = c.daysRemaining();
+      final color =
+          expired ? h.rose : (c.hasDeadline ? h.tierColor(c.urgency()) : h.dim);
+      return Padding(
+        key: Key('renewal-${c.id}'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: GlassPanel(
+          solid: true,
+          radius: 14,
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          child: Row(children: [
+            FlagText(c.countryCode, size: 16),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Flexible(
+                        child: Text(c.carrierName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 14)),
+                      ),
+                      if (_isLocal(c)) ...[
+                        const SizedBox(width: 6),
+                        KindBadge('当地', color: h.emerald),
+                      ],
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(
+                        c.keepAliveAction.isEmpty
+                            ? c.keepAliveType.label
+                            : c.keepAliveAction,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: h.muted)),
+                  ]),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(days < 0 ? '过期 ${-days} 天' : '剩 $days 天',
+                  style: Hud.mono.copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: color)),
+              Text(DateFormat('MM-dd').format(c.effectiveDeadline),
+                  style: Hud.mono.copyWith(fontSize: 10.5, color: h.dim)),
+            ]),
+            if (!expired)
+              IconButton(
+                key: Key('renewal-checkin-${c.id}'),
+                tooltip: '保号打卡',
+                onPressed: () => _checkIn(c),
+                icon: Icon(Icons.check_circle_outline, color: h.emerald),
+              )
+            else
+              IconButton(
+                key: Key('renewal-passport-${c.id}'),
+                tooltip: '宽限期与恢复',
+                onPressed: () => showPassport(context, c),
+                icon: Icon(Icons.menu_book_outlined, color: h.rose),
+              ),
+          ]),
+        ),
+      );
+    }
+
+    return Column(
+      key: const Key('renewal-list'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (due.isEmpty && arranged.expired.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text('没有需要续费的卡',
+                textAlign: TextAlign.center, style: TextStyle(color: h.muted)),
+          ),
+        for (final c in due) row(c),
+        if (arranged.expired.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('已过期 · ${arranged.expired.length} 张',
+              style: TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w800, color: h.rose)),
+          const SizedBox(height: 8),
+          for (final c in arranged.expired)
+            ColorFiltered(
+                colorFilter: _greyscale, child: row(c, expired: true)),
+        ],
+      ],
+    );
   }
 
   /// First run / everything archived: a preview of what a card looks like
@@ -1694,58 +2105,64 @@ class _HomePageState extends State<HomePage> {
         ]);
   }
 
-  Widget _peek(SimCard c) {
+  Widget _peek(SimCard c) => Pressable(
+        key: Key('peek-${c.id}'),
+        onTap: () => setState(() => _stackOpen = c.id),
+        child: _peekBody(c),
+      );
+
+  Widget _peekBody(SimCard c) {
     const p = HudPalette.dark;
     final days = c.daysRemaining();
-    return Pressable(
-      key: Key('peek-${c.id}'),
-      onTap: () => setState(() => _stackOpen = c.id),
-      child: ClipPath(
-        clipper: const ChamferClipper(),
-        child: Container(
-          height: 56,
-          padding: const EdgeInsets.only(left: 14, right: 34),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-                colors: brandGradient(c) ?? cardGradient(c.countryCode)),
-          ),
-          child: Row(children: [
-            FlagText(c.countryCode, size: 14),
-            const SizedBox(width: 4),
-            Text(c.countryCode,
-                style: Hud.mono.copyWith(
-                    fontSize: 12, color: p.muted, fontWeight: FontWeight.w800)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(c.carrierName,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800)),
-            ),
-            if (c.planType == PlanType.postpaid) ...[
-              KindBadge(PlanType.postpaid.label, color: p.amber),
-              const SizedBox(width: 6),
-            ],
-            if (c.kind != CardKind.voice) ...[
-              KindBadge(c.kindLabel, color: p.sky),
-              const SizedBox(width: 6),
-            ],
-            Text(
-                !c.hasDeadline
-                    ? '无规则'
-                    : days < 0
-                        ? '过期 ${-days} 天'
-                        : '剩 $days 天',
-                style: Hud.mono.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: c.hasDeadline ? p.tierColor(c.urgency()) : p.muted)),
-            const SizedBox(width: 10),
-            CountdownRing(card: c, size: 38, palette: p, showTier: false),
-          ]),
+    return ClipPath(
+      clipper: const ChamferClipper(),
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.only(left: 14, right: 34),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              colors: brandGradient(c) ?? cardGradient(c.countryCode)),
         ),
+        child: Row(children: [
+          FlagText(c.countryCode, size: 14),
+          const SizedBox(width: 4),
+          Text(c.countryCode,
+              style: Hud.mono.copyWith(
+                  fontSize: 12, color: p.muted, fontWeight: FontWeight.w800)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(c.carrierName,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800)),
+          ),
+          if (_isLocal(c)) ...[
+            KindBadge('当地', key: Key('peek-local-${c.id}'), color: p.emerald),
+            const SizedBox(width: 6),
+          ],
+          if (c.planType == PlanType.postpaid) ...[
+            KindBadge(PlanType.postpaid.label, color: p.amber),
+            const SizedBox(width: 6),
+          ],
+          if (c.kind != CardKind.voice) ...[
+            KindBadge(c.kindLabel, color: p.sky),
+            const SizedBox(width: 6),
+          ],
+          Text(
+              !c.hasDeadline
+                  ? '无规则'
+                  : days < 0
+                      ? '过期 ${-days} 天'
+                      : '剩 $days 天',
+              style: Hud.mono.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: c.hasDeadline ? p.tierColor(c.urgency()) : p.muted)),
+          const SizedBox(width: 10),
+          CountdownRing(card: c, size: 38, palette: p, showTier: false),
+        ]),
       ),
     );
   }

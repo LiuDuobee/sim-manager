@@ -9,6 +9,8 @@ import '../hud/hud_theme.dart';
 import '../hud/motion.dart';
 import '../bento/medium_scope.dart';
 import 'brand.dart';
+import 'keepalive_section.dart';
+import 'lifeline.dart';
 import 'region_flag.dart';
 import 'show_number_page.dart';
 
@@ -80,6 +82,7 @@ class FlipSimCard extends StatefulWidget {
     required this.onExportIcs,
     this.onSmsRenewal,
     this.highlighted = false,
+    this.local = false,
   });
 
   final SimCard card;
@@ -91,6 +94,9 @@ class FlipSimCard extends StatefulWidget {
   /// Opens the paste-an-SMS renewal sheet; hidden when null.
   final VoidCallback? onSmsRenewal;
   final bool highlighted;
+
+  /// The card belongs to the region set in 「我现在在」: shows 「当地」.
+  final bool local;
 
   @override
   State<FlipSimCard> createState() => FlipSimCardState();
@@ -181,6 +187,7 @@ class FlipSimCardState extends State<FlipSimCard>
               ? _Front(
                   key: Key('card-front-${card.id}'),
                   card: card,
+                  local: widget.local,
                   onCheckIn: widget.onCheckIn,
                   onFlip: toggle)
               : Transform(
@@ -338,11 +345,13 @@ class _Front extends StatelessWidget {
       {super.key,
       required this.card,
       required this.onCheckIn,
-      required this.onFlip});
+      required this.onFlip,
+      this.local = false});
 
   final SimCard card;
   final VoidCallback onCheckIn;
   final VoidCallback onFlip;
+  final bool local;
 
   @override
   Widget build(BuildContext context) {
@@ -352,7 +361,7 @@ class _Front extends StatelessWidget {
     final span = card.tracksPlanExpiry
         ? (card.planDays ?? card.keepAliveCycleDays)
         : card.keepAliveCycleDays;
-    final progress = card.hasDeadline
+    final remaining = card.hasDeadline
         ? (days / math.max(span, 1)).clamp(0.0, 1.0).toDouble()
         : 0.0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -413,6 +422,11 @@ class _Front extends StatelessWidget {
         if (card.kind != CardKind.voice) ...[
           const SizedBox(width: 6),
           KindBadge(card.kindLabel, key: Key('kind-${card.id}')),
+        ],
+        if (local) ...[
+          const SizedBox(width: 6),
+          KindBadge('当地',
+              key: Key('local-${card.id}'), color: context.hud.emerald),
         ],
       ]),
       const SizedBox(height: 8),
@@ -479,14 +493,13 @@ class _Front extends StatelessWidget {
                 color: card.hasDeadline ? color : context.hud.muted)),
       ]),
       const SizedBox(height: 5),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: LinearProgressIndicator(
-          value: progress,
-          minHeight: 4,
-          color: color,
-          backgroundColor: Colors.white.withValues(alpha: .08),
-        ),
+      Lifeline(
+        key: Key('lifeline-${card.id}'),
+        used: 1 - remaining,
+        daysLeft: days,
+        tracked: card.hasDeadline,
+        color: card.hasDeadline ? color : context.hud.muted,
+        warning: context.hud.rose,
       ),
       const SizedBox(height: 10),
       Row(children: [
@@ -693,6 +706,12 @@ class PassportPage extends StatelessWidget {
                 ])),
           ),
         ]),
+        if (card.hasDeadline && card.daysRemaining() < 0) ...[
+          const SizedBox(height: 20),
+          GraceGuide(card: card),
+        ],
+        const SizedBox(height: 20),
+        KeepAliveAssistant(card: card),
         const SizedBox(height: 20),
         HudLabel('时间线 · ${card.events.length} 条', color: h.muted),
         const SizedBox(height: 10),
