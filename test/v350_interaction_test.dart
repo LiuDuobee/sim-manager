@@ -513,6 +513,22 @@ void main() {
       expect(parseCardPhotoText('hello world 12').isEmpty, isTrue);
     });
 
+    test('PUK / PIN lines are never taken for the number', () {
+      final r = parseCardPhotoText(
+          'giffgaff\nPUK number: 12345678\nPIN1 0000\nPhone: 07700 900123');
+      expect(r.phone, '07700900123');
+    });
+
+    test('a brand sold abroad keeps the number\'s country, not the preset', () {
+      final india = parseCardPhotoText('Vodafone\n+91 98765 43210');
+      expect(india.carrier, 'Vodafone');
+      expect(india.countryCode, isNull);
+      expect(india.presetId, isNull);
+      final uk = parseCardPhotoText('Vodafone\n+44 7700 900123');
+      expect(uk.countryCode, 'GB');
+      expect(uk.presetId, 'vodafone-uk');
+    });
+
     Future<void> openForm(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1600, 3000);
       tester.view.devicePixelRatio = 1;

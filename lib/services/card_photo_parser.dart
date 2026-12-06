@@ -38,7 +38,11 @@ CardPhotoResult parseCardPhotoText(String text) {
 String? _matchPhone(String text, String? iccid) {
   final lines = text.split(RegExp(r'[\r\n]+'));
   String? best;
+  final secret =
+      RegExp(r'(^|[^a-z])(puk|pin)\d?([^a-z]|$)', caseSensitive: false);
   for (final line in lines) {
+    // PUK / PIN codes are printed near the number and look just like one.
+    if (secret.hasMatch(line)) continue;
     for (final m in RegExp(r'\+?\d[\d \-().]{5,18}\d').allMatches(line)) {
       final raw = m.group(0)!;
       final digits = raw.replaceAll(RegExp(r'\D'), '');
