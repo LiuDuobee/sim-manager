@@ -191,6 +191,27 @@ void main() {
           ['sim-jp-rakuten', 'sim-gb-giffgaff', 'sim-us-tmobile']);
       expect(find.byKey(const Key('restore-auto-order')), findsOneWidget);
     });
+
+    testWidgets('drops never cross the 当地 group boundary', (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {HomePage.hereRegionPrefsKey: 'GB'});
+      await pumpApp(tester);
+      final from = tester
+          .getCenter(find.byKey(const ValueKey('flip-card-sim-hk-clubsim')));
+      final to = tester
+          .getCenter(find.byKey(const ValueKey('flip-card-sim-gb-giffgaff')));
+      final g = await tester.startGesture(from);
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await g.moveTo(Offset.lerp(from, to, .5)!);
+      await tester.pump();
+      await g.moveTo(to);
+      await tester.pump();
+      await g.up();
+      await frames(tester);
+      expect(idsIn(tester, 'vault-active').first, 'sim-gb-giffgaff');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(HomePage.manualOrderPrefsKey), isNull);
+    });
   });
 
   group('C2 phone 卡叠 ⇄ 续费清单', () {

@@ -1719,7 +1719,13 @@ class _HomePageState extends State<HomePage> {
   /// place. The order is saved and wins over deadline sorting.
   Widget _draggableCard(SimCard card, double width) => DragTarget<String>(
         key: Key('drop-${card.id}'),
-        onWillAcceptWithDetails: (d) => d.data != card.id,
+        onWillAcceptWithDetails: (d) {
+          final dragged = _cards.where((c) => c.id == d.data).firstOrNull;
+          // 当地 cards stay pinned above the rest: only reorder within a group.
+          return dragged != null &&
+              dragged.id != card.id &&
+              _isLocal(dragged) == _isLocal(card);
+        },
         onAcceptWithDetails: (d) => _reorder(d.data, card.id),
         builder: (context, candidates, _) => LongPressDraggable<String>(
           key: Key('drag-${card.id}'),
