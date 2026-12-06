@@ -75,10 +75,12 @@ String? _matchPhone(String text, String? iccid) {
       final before = line.substring(i == 0 ? 0 : ms[i - 1].end, m.start);
       final after = line.substring(m.end, last ? line.length : ms[i + 1].start);
       final lead = i == 0 ? before : before.replaceFirst(paren, '');
-      final tail = last ? after : paren.firstMatch(after)?.group(0) ?? '';
+      final note = paren.firstMatch(after)?.group(0) ?? '';
+      final tail = last ? after : note;
       // PUK / PIN codes are printed near the number and look just like one.
-      // A label in front decides first: "Phone 07700 900123 PIN: 1234".
-      if (secret.hasMatch(lead)) continue;
+      // The number's own label decides first ("Phone: 12345678 (PUK)"), then
+      // the one in front ("Phone 07700 900123 PIN: 1234").
+      if (secret.hasMatch(lead) || secret.hasMatch(note)) continue;
       final labelledBefore = label.hasMatch(lead);
       if (!labelledBefore && secret.hasMatch(tail)) continue;
       final raw = m.group(0)!;

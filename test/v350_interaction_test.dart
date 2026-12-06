@@ -530,6 +530,8 @@ void main() {
         'Phone 07700 900123 PIN: 1234',
         '07700 900123 (PUK): 12345678',
         'PUK number: 12345678\n07700 900123',
+        'Phone: 12345678 (PUK)\n07700 900123',
+        'Phone: 12345678 (PUK)   07700 900123',
       ]) {
         expect(parseCardPhotoText(text).phone, '07700900123', reason: text);
       }
