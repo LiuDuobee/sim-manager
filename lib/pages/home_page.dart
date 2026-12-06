@@ -1957,14 +1957,14 @@ class _HomePageState extends State<HomePage> {
               Text(DateFormat('MM-dd').format(c.effectiveDeadline),
                   style: Hud.mono.copyWith(fontSize: 10.5, color: h.dim)),
             ]),
-            if (!expired)
+            if (!expired && c.keepAliveEnabled)
               IconButton(
                 key: Key('renewal-checkin-${c.id}'),
                 tooltip: '保号打卡',
                 onPressed: () => _checkIn(c),
                 icon: Icon(Icons.check_circle_outline, color: h.emerald),
               )
-            else
+            else if (expired)
               IconButton(
                 key: Key('renewal-passport-${c.id}'),
                 tooltip: '宽限期与恢复',

@@ -12,6 +12,7 @@ import 'package:sim_manager/features/cards/lifeline.dart';
 import 'package:sim_manager/features/globe/topojson.dart';
 import 'package:sim_manager/features/hud/hud_theme.dart';
 import 'package:sim_manager/main.dart';
+import 'package:sim_manager/models/sim_card.dart';
 import 'package:sim_manager/pages/home_page.dart';
 import 'package:sim_manager/pages/sim_form_page.dart';
 import 'package:sim_manager/services/card_photo_parser.dart';
@@ -267,6 +268,32 @@ void main() {
       final live =
           tester.getTopLeft(find.byKey(const Key('renewal-sim-cn-cmcc'))).dy;
       expect(expired, greaterThan(live));
+    });
+
+    testWidgets('rule-less data plans get no keep-alive check-in',
+        (tester) async {
+      final cards = [
+        for (final c in buildSeedCards(now))
+          c.id == 'sim-hk-clubsim'
+              ? c.copyWith(
+                  kind: CardKind.data,
+                  keepAliveEnabled: false,
+                  planEndDate: () => addDays(today, 10))
+              : c
+      ];
+      SharedPreferences.setMockInitialValues({
+        SimRepository.storageKey: SimCard.encodeList(cards),
+        SimRepository.seededKey: true,
+      });
+      await pumpApp(tester, phone: true);
+      await toVault(tester);
+      await tester.tap(find.byKey(const Key('vault-dot-1')));
+      await frames(tester, 6);
+      expect(find.byKey(const Key('renewal-sim-hk-clubsim')), findsOneWidget);
+      expect(find.byKey(const Key('renewal-checkin-sim-hk-clubsim')),
+          findsNothing);
+      expect(
+          find.byKey(const Key('renewal-checkin-sim-cn-cmcc')), findsOneWidget);
     });
   });
 
