@@ -76,3 +76,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // 「拍包装/卡托识别」: bundled (offline) Chinese model; Latin ships with the plugin.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+}
