@@ -63,21 +63,28 @@ String? _matchPhone(String text, String? iccid) {
       RegExp(r'(^|[^a-z])(puk|pin)\d?([^a-z]|$)', caseSensitive: false);
   final label =
       RegExp(r'(号码|手机|电话|tel|phone|number|no\.|msisdn)', caseSensitive: false);
+  final paren = RegExp(r'^\s*[(（][^)）]*[)）]');
   for (final line in lines) {
-    var from = 0;
-    for (final m in RegExp(r'\+?\d[\d \-().]{5,18}\d').allMatches(line)) {
-      // The label is the text between the previous number and this one.
-      final prefix = line.substring(from, m.start);
-      from = m.end;
+    final ms = RegExp(r'\+?\d[\d \-().]{5,18}\d').allMatches(line).toList();
+    for (final (i, m) in ms.indexed) {
+      // A number owns the text since the previous number (minus a
+      // parenthesised note that belongs to that one) and, if it is the
+      // last on the line, everything after it; otherwise only a
+      // parenthesised note right after it: "12345678 (PUK)".
+      final last = i == ms.length - 1;
+      final before = line.substring(i == 0 ? 0 : ms[i - 1].end, m.start);
+      final after = line.substring(m.end, last ? line.length : ms[i + 1].start);
+      final context = '${i == 0 ? before : before.replaceFirst(paren, '')} '
+          '${last ? after : paren.firstMatch(after)?.group(0) ?? ''}';
       // PUK / PIN codes are printed near the number and look just like one.
-      if (secret.hasMatch(prefix)) continue;
+      if (secret.hasMatch(context)) continue;
       final raw = m.group(0)!;
       final digits = raw.replaceAll(RegExp(r'\D'), '');
       if (digits.length < 7 || digits.length > 15) continue;
       if (iccid != null && iccid.contains(digits)) continue;
       if (digits.startsWith('89') && digits.length >= 15) continue;
       final plus = raw.startsWith('+');
-      final labelled = label.hasMatch(prefix);
+      final labelled = label.hasMatch(context);
       if (plus || labelled) return (plus ? '+' : '') + digits;
       best ??= digits;
     }

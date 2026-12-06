@@ -521,6 +521,15 @@ void main() {
       expect(sameLine.phone, '07700900123');
       final pukFirst = parseCardPhotoText('PUK 12345678   Phone 07700 900123');
       expect(pukFirst.phone, '07700900123');
+      final noteAfter = parseCardPhotoText('12345678 (PUK)\n07700 900123');
+      expect(noteAfter.phone, '07700900123');
+      final noteSameLine = parseCardPhotoText('12345678 (PUK)   07700 900123');
+      expect(noteSameLine.phone, '07700900123');
+    });
+
+    test('a label after the number counts too', () {
+      final r = parseCardPhotoText('Batch 20240101\n07700 900123 MSISDN');
+      expect(r.phone, '07700900123');
     });
 
     test('a brand sold abroad keeps the number\'s country, not the preset', () {
