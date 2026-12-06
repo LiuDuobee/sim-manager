@@ -516,6 +516,11 @@ void main() {
       final r = parseCardPhotoText(
           'giffgaff\nPUK number: 12345678\nPIN1 0000\nPhone: 07700 900123');
       expect(r.phone, '07700900123');
+      final sameLine =
+          parseCardPhotoText('Phone 07700 900123   PUK 12345678\nPIN 0000');
+      expect(sameLine.phone, '07700900123');
+      final pukFirst = parseCardPhotoText('PUK 12345678   Phone 07700 900123');
+      expect(pukFirst.phone, '07700900123');
     });
 
     test('a brand sold abroad keeps the number\'s country, not the preset', () {

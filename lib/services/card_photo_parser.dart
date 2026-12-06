@@ -61,19 +61,23 @@ String? _matchPhone(String text, String? iccid) {
   String? best;
   final secret =
       RegExp(r'(^|[^a-z])(puk|pin)\d?([^a-z]|$)', caseSensitive: false);
+  final label =
+      RegExp(r'(号码|手机|电话|tel|phone|number|no\.|msisdn)', caseSensitive: false);
   for (final line in lines) {
-    // PUK / PIN codes are printed near the number and look just like one.
-    if (secret.hasMatch(line)) continue;
+    var from = 0;
     for (final m in RegExp(r'\+?\d[\d \-().]{5,18}\d').allMatches(line)) {
+      // The label is the text between the previous number and this one.
+      final prefix = line.substring(from, m.start);
+      from = m.end;
+      // PUK / PIN codes are printed near the number and look just like one.
+      if (secret.hasMatch(prefix)) continue;
       final raw = m.group(0)!;
       final digits = raw.replaceAll(RegExp(r'\D'), '');
       if (digits.length < 7 || digits.length > 15) continue;
       if (iccid != null && iccid.contains(digits)) continue;
       if (digits.startsWith('89') && digits.length >= 15) continue;
       final plus = raw.startsWith('+');
-      final labelled = RegExp(r'(号码|手机|电话|tel|phone|number|no\.|msisdn)',
-              caseSensitive: false)
-          .hasMatch(line);
+      final labelled = label.hasMatch(prefix);
       if (plus || labelled) return (plus ? '+' : '') + digits;
       best ??= digits;
     }
