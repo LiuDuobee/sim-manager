@@ -63,28 +63,31 @@ String? _matchPhone(String text, String? iccid) {
       RegExp(r'(^|[^a-z])(puk|pin)\d?([^a-z]|$)', caseSensitive: false);
   final label =
       RegExp(r'(号码|手机|电话|tel|phone|number|no\.|msisdn)', caseSensitive: false);
-  final paren = RegExp(r'^\s*[(（][^)）]*[)）]');
+  // A parenthesised note right after a number belongs to it, unless a colon
+  // hands it on to the next one: "12345678 (PUK)" vs "(PUK): 12345678".
+  final paren = RegExp(r'^\s*[(（][^)）]*[)）](?!\s*[:：])');
   for (final line in lines) {
     final ms = RegExp(r'\+?\d[\d \-().]{5,18}\d').allMatches(line).toList();
     for (final (i, m) in ms.indexed) {
-      // A number owns the text since the previous number (minus a
-      // parenthesised note that belongs to that one) and, if it is the
-      // last on the line, everything after it; otherwise only a
-      // parenthesised note right after it: "12345678 (PUK)".
+      // A number owns the text since the previous number (minus that one's
+      // note) and after it its own note, or the rest of the line if last.
       final last = i == ms.length - 1;
       final before = line.substring(i == 0 ? 0 : ms[i - 1].end, m.start);
       final after = line.substring(m.end, last ? line.length : ms[i + 1].start);
-      final context = '${i == 0 ? before : before.replaceFirst(paren, '')} '
-          '${last ? after : paren.firstMatch(after)?.group(0) ?? ''}';
+      final lead = i == 0 ? before : before.replaceFirst(paren, '');
+      final tail = last ? after : paren.firstMatch(after)?.group(0) ?? '';
       // PUK / PIN codes are printed near the number and look just like one.
-      if (secret.hasMatch(context)) continue;
+      // A label in front decides first: "Phone 07700 900123 PIN: 1234".
+      if (secret.hasMatch(lead)) continue;
+      final labelledBefore = label.hasMatch(lead);
+      if (!labelledBefore && secret.hasMatch(tail)) continue;
       final raw = m.group(0)!;
       final digits = raw.replaceAll(RegExp(r'\D'), '');
       if (digits.length < 7 || digits.length > 15) continue;
       if (iccid != null && iccid.contains(digits)) continue;
       if (digits.startsWith('89') && digits.length >= 15) continue;
       final plus = raw.startsWith('+');
-      final labelled = label.hasMatch(context);
+      final labelled = labelledBefore || label.hasMatch(tail);
       if (plus || labelled) return (plus ? '+' : '') + digits;
       best ??= digits;
     }

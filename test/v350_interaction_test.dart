@@ -525,6 +525,14 @@ void main() {
       expect(noteAfter.phone, '07700900123');
       final noteSameLine = parseCardPhotoText('12345678 (PUK)   07700 900123');
       expect(noteSameLine.phone, '07700900123');
+      for (final text in [
+        'Phone 07700 900123 (PUK): 12345678',
+        'Phone 07700 900123 PIN: 1234',
+        '07700 900123 (PUK): 12345678',
+        'PUK number: 12345678\n07700 900123',
+      ]) {
+        expect(parseCardPhotoText(text).phone, '07700900123', reason: text);
+      }
     });
 
     test('a label after the number counts too', () {
