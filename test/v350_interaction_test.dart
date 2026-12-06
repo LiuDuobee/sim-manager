@@ -651,6 +651,29 @@ void main() {
       expect(find.byKey(const Key('local-sim-hk-clubsim')), findsNothing);
     });
 
+    testWidgets('settings sheet scrolls on short landscape screens',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({
+        HomePage.manualOrderPrefsKey: ['sim-jp-rakuten'],
+      });
+      tester.view.physicalSize = const Size(1600, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+          SimVaultApp(home: HomePage(atlasLoader: () async => atlas)));
+      await tester.pump();
+      await frames(tester, 2);
+      tester.view.physicalSize = const Size(1600, 300);
+      await frames(tester, 2);
+      await tester.tap(find.byKey(const Key('open-settings')));
+      await frames(tester, 8);
+      expect(find.byKey(const Key('settings-restore-order')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('check-update')));
+      await frames(tester, 4);
+      expect(
+          find.byKey(const Key('check-update')).hitTestable(), findsOneWidget);
+    });
+
     test('no location permission is requested', () {
       final manifest =
           File('android/app/src/main/AndroidManifest.xml').readAsStringSync();

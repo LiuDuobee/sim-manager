@@ -1572,73 +1572,75 @@ class _HomePageState extends State<HomePage> {
         context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheet) => SafeArea(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              ListTile(
-                key: const Key('here-region'),
-                leading: const Icon(Icons.push_pin_outlined),
-                title: Text(_hereRegion == null
-                    ? '我现在在：未设置'
-                    : '我现在在：${regionName(_hereRegion!)}'),
-                subtitle: const Text('手动选择所在地区，该地区的卡置顶并标「当地」；不使用定位'),
-                trailing: _hereRegion == null
-                    ? null
-                    : IconButton(
-                        key: const Key('here-clear'),
-                        tooltip: '清除',
-                        icon: const Icon(Icons.close),
-                        onPressed: () async {
-                          await _setHereRegion(null);
-                          setSheet(() {});
-                        }),
-                onTap: () async {
-                  final r = await showRegionPicker(ctx);
-                  if (r == null) return;
-                  await _setHereRegion(r.code);
-                  setSheet(() {});
-                },
-              ),
-              if (_manualOrder != null)
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
                 ListTile(
-                  key: const Key('settings-restore-order'),
-                  leading: const Icon(Icons.sort),
-                  title: const Text('恢复按到期日排序'),
-                  subtitle: const Text('清除长按拖动保存的手动顺序'),
+                  key: const Key('here-region'),
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: Text(_hereRegion == null
+                      ? '我现在在：未设置'
+                      : '我现在在：${regionName(_hereRegion!)}'),
+                  subtitle: const Text('手动选择所在地区，该地区的卡置顶并标「当地」；不使用定位'),
+                  trailing: _hereRegion == null
+                      ? null
+                      : IconButton(
+                          key: const Key('here-clear'),
+                          tooltip: '清除',
+                          icon: const Icon(Icons.close),
+                          onPressed: () async {
+                            await _setHereRegion(null);
+                            setSheet(() {});
+                          }),
                   onTap: () async {
-                    await _restoreAutoOrder();
+                    final r = await showRegionPicker(ctx);
+                    if (r == null) return;
+                    await _setHereRegion(r.code);
                     setSheet(() {});
                   },
                 ),
-              SwitchListTile(
-                key: const Key('privacy-switch'),
-                title: const Text('提醒隐私：隐藏完整号码'),
-                subtitle: const Text('开启后，ICS 日历的标题、描述和提醒里只显示号码尾号 4 位'),
-                value: _maskNumbers,
-                onChanged: (v) async {
-                  setState(() => _maskNumbers = v);
-                  setSheet(() {});
-                  final p = await SharedPreferences.getInstance();
-                  await p.setBool(privacyPrefsKey, v);
-                },
-              ),
-              // The web build is served, not installed: nothing to update.
-              if (!kIsWeb)
-                ListTile(
-                  key: const Key('check-update'),
-                  leading: const Icon(Icons.system_update_alt),
-                  title: const Text('检查更新'),
-                  subtitle: FutureBuilder<String>(
-                    future: _version,
-                    builder: (_, v) => Text(
-                        '当前版本 ${v.data?.isNotEmpty == true ? 'v${v.data}' : '—'}'
-                        ' · 启动时每天自动检查一次 GitHub Releases'),
+                if (_manualOrder != null)
+                  ListTile(
+                    key: const Key('settings-restore-order'),
+                    leading: const Icon(Icons.sort),
+                    title: const Text('恢复按到期日排序'),
+                    subtitle: const Text('清除长按拖动保存的手动顺序'),
+                    onTap: () async {
+                      await _restoreAutoOrder();
+                      setSheet(() {});
+                    },
                   ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _checkUpdateNow();
+                SwitchListTile(
+                  key: const Key('privacy-switch'),
+                  title: const Text('提醒隐私：隐藏完整号码'),
+                  subtitle: const Text('开启后，ICS 日历的标题、描述和提醒里只显示号码尾号 4 位'),
+                  value: _maskNumbers,
+                  onChanged: (v) async {
+                    setState(() => _maskNumbers = v);
+                    setSheet(() {});
+                    final p = await SharedPreferences.getInstance();
+                    await p.setBool(privacyPrefsKey, v);
                   },
                 ),
-              const SizedBox(height: 12),
-            ]),
+                // The web build is served, not installed: nothing to update.
+                if (!kIsWeb)
+                  ListTile(
+                    key: const Key('check-update'),
+                    leading: const Icon(Icons.system_update_alt),
+                    title: const Text('检查更新'),
+                    subtitle: FutureBuilder<String>(
+                      future: _version,
+                      builder: (_, v) => Text(
+                          '当前版本 ${v.data?.isNotEmpty == true ? 'v${v.data}' : '—'}'
+                          ' · 启动时每天自动检查一次 GitHub Releases'),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _checkUpdateNow();
+                    },
+                  ),
+                const SizedBox(height: 12),
+              ]),
+            ),
           ),
         ),
       );
