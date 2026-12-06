@@ -706,7 +706,9 @@ class PassportPage extends StatelessWidget {
                 ])),
           ),
         ]),
-        if (card.hasDeadline && card.daysRemaining() < 0) ...[
+        // Only a lapsed keep-alive rule threatens the number; an expired
+        // data bundle alone says nothing about deactivation.
+        if (card.keepAliveEnabled && card.daysRemaining() < 0) ...[
           const SizedBox(height: 20),
           GraceGuide(card: card),
         ],

@@ -729,6 +729,19 @@ void main() {
       expect(find.byKey(const Key('grace-unknown')), findsOneWidget);
     });
 
+    testWidgets('an expired data bundle alone gives no number-recovery advice',
+        (tester) async {
+      final card = seed('sim-gb-giffgaff').copyWith(
+          kind: CardKind.data,
+          keepAliveEnabled: false,
+          planEndDate: () => addDays(today, -4));
+      expect(card.daysRemaining(), lessThan(0));
+      await tester.pumpWidget(SimVaultApp(home: PassportPage(card: card)));
+      await frames(tester, 8);
+      expect(find.byKey(const Key('grace-guide')), findsNothing);
+      expect(find.byKey(const Key('grace-unknown')), findsNothing);
+    });
+
     test('old JSON and backups decode unchanged (no new card fields)', () {
       final cards = buildSeedCards(now);
       final json = SimCard.encodeList(cards);
