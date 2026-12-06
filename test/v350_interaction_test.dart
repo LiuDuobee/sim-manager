@@ -519,6 +519,13 @@ void main() {
         expect(src, isNot(contains('http')), reason: f);
         expect(src, isNot(contains('dart:io')), reason: f);
       }
+      // ML Kit's bundled telemetry uploader is stripped from the APK.
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(
+          RegExp(r'cct\.CctBackendFactory"\s+tools:node="remove"')
+              .hasMatch(manifest),
+          isTrue);
     });
   });
 
