@@ -25,15 +25,36 @@ CardPhotoResult parseCardPhotoText(String text) {
       .map(extractIccid)
       .nonNulls
       .firstOrNull;
+  final phone = _matchPhone(text, iccid);
   final carrier = _matchCarrier(text);
+  // A brand sold in several countries (Vodafone…) is only evidence of
+  // the catalogue's region when an international number doesn't contradict it.
+  final dial = _dialCodes[carrier?.$2];
+  if (carrier != null &&
+      dial != null &&
+      phone != null &&
+      phone.startsWith('+') &&
+      !phone.startsWith('+$dial')) {
+    return CardPhotoResult(iccid: iccid, phone: phone, carrier: carrier.$1);
+  }
   return CardPhotoResult(
     iccid: iccid,
-    phone: _matchPhone(text, iccid),
+    phone: phone,
     carrier: carrier?.$1,
     countryCode: carrier?.$2,
     presetId: carrier?.$3,
   );
 }
+
+/// Calling codes of the regions that have carrier presets.
+const _dialCodes = {
+  'CN': '86',
+  'GB': '44',
+  'HK': '852',
+  'JP': '81',
+  'TH': '66',
+  'US': '1',
+};
 
 String? _matchPhone(String text, String? iccid) {
   final lines = text.split(RegExp(r'[\r\n]+'));
