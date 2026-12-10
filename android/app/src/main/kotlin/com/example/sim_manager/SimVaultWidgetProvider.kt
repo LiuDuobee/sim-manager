@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
@@ -161,24 +162,31 @@ class SimVaultWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        /** Computes days from local today to `YYYY-MM-DD`, or null if malformed. */
+        /**
+         * Computes whole calendar days from local today to `YYYY-MM-DD` using
+         * UTC midnights so DST 23h/25h transitions never truncate the count.
+         */
         private fun daysUntil(isoDate: String): Int? {
             val parts = isoDate.split("-")
             if (parts.size != 3) return null
             val y = parts[0].toIntOrNull() ?: return null
             val m = parts[1].toIntOrNull() ?: return null
             val d = parts[2].toIntOrNull() ?: return null
-            val today = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
+            val localNow = Calendar.getInstance()
+            val utc = TimeZone.getTimeZone("UTC")
+            val todayUtc = Calendar.getInstance(utc).apply {
+                clear()
+                set(
+                    localNow.get(Calendar.YEAR),
+                    localNow.get(Calendar.MONTH),
+                    localNow.get(Calendar.DAY_OF_MONTH)
+                )
             }
-            val target = Calendar.getInstance().apply {
-                set(y, m - 1, d, 0, 0, 0)
-                set(Calendar.MILLISECOND, 0)
+            val targetUtc = Calendar.getInstance(utc).apply {
+                clear()
+                set(y, m - 1, d)
             }
-            val diffMs = target.timeInMillis - today.timeInMillis
+            val diffMs = targetUtc.timeInMillis - todayUtc.timeInMillis
             return TimeUnit.MILLISECONDS.toDays(diffMs).toInt()
         }
 
