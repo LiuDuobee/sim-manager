@@ -806,8 +806,12 @@ class _HomePageState extends State<HomePage> {
     final duration = Motion.of(context, Motion.long);
     setState(() => _section = i);
     if (i == 0) {
-      _mobileScroll.animateTo(0,
-          duration: duration, curve: Motion.effectsSlowCurve);
+      if (duration == Duration.zero) {
+        _mobileScroll.jumpTo(0);
+      } else {
+        _mobileScroll.animateTo(0,
+            duration: duration, curve: Motion.effectsSlowCurve);
+      }
     } else if (ctx != null) {
       Scrollable.ensureVisible(ctx,
           duration: duration, curve: Motion.effectsSlowCurve);
