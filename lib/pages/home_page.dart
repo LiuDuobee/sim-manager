@@ -186,6 +186,7 @@ class _HomePageState extends State<HomePage> {
     }
     final target = _cards.where((c) => c.id == cardId).firstOrNull;
     if (target == null) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
     _focusCard(target);
   }
 
