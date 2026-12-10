@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../hud/hud_theme.dart';
+import '../hud/motion.dart';
 
 /// Light / dark / follow-system choice, persisted in SharedPreferences.
 class ThemeModeController extends ValueNotifier<ThemeMode> {
@@ -68,7 +69,8 @@ class ThemeModeSwitch extends StatelessWidget {
               borderRadius: BorderRadius.circular(11),
               onTap: () => controller.select(mode),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
+                duration: Motion.of(context, Motion.micro),
+                curve: Motion.effectsFastCurve,
                 constraints: BoxConstraints(
                     minWidth: showLabels ? 96 : Hud.minTap,
                     minHeight: showLabels ? Hud.minTap : 36),

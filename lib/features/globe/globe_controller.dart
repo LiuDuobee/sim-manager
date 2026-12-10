@@ -34,8 +34,8 @@ class GlobeController extends ChangeNotifier {
   _Fling? _fling;
   Duration? _last;
 
-  /// flyTo lands on a slightly under-damped spring, snapped at [flyDuration].
-  static const _flyCurve = SpringCurve(Motion.flipSpring, .65);
+  /// flyTo lands on a slightly under-damped spatial spring, snapped at [flyDuration].
+  static const _flyCurve = Motion.spatialSlowCurve;
 
   bool get isFlinging => _fling != null;
 

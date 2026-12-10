@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">SIMVault 最近到期</string>
+    <string name="widget_description">展示最近到期 3 张 SIM 卡（运营商、号码尾号、剩余天数），点击直达对应卡</string>
+</resources>

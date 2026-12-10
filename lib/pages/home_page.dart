@@ -13,11 +13,13 @@ import '../features/cards/sms_renewal_page.dart';
 import '../features/globe/atlas_globe.dart';
 import '../features/globe/globe_controller.dart';
 import '../features/globe/topojson.dart';
+import '../features/hud/empty_state.dart';
 import '../features/hud/hud_stage.dart';
 import '../features/cards/brand.dart';
 import '../features/cards/region_flag.dart';
 import '../features/hud/hud_theme.dart';
 import '../features/hud/motion.dart';
+import '../features/hud/shape_controls.dart';
 import '../features/settings/theme_mode.dart';
 import '../features/settings/update_ui.dart';
 import '../models/medium.dart';
@@ -30,6 +32,7 @@ import '../services/sim_repository.dart';
 import '../services/time_river.dart';
 import '../services/region_catalog.dart';
 import '../services/vault_order.dart';
+import '../services/widget_snapshot.dart';
 import '../services/update/update_logic.dart';
 import '../services/update/update_services.dart';
 import 'media_page.dart';
@@ -38,13 +41,22 @@ import 'form_pickers.dart';
 import 'sim_form_page.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.repository, this.atlasLoader, this.updates});
+  const HomePage({
+    super.key,
+    this.repository,
+    this.atlasLoader,
+    this.updates,
+    this.widgetBridge,
+  });
 
   final SimRepository? repository;
   final Future<List<GeoCountry>> Function()? atlasLoader;
 
   /// Checks GitHub Releases once a day on launch when set.
   final UpdateServices? updates;
+
+  /// Android home-screen widget snapshot & deep-link bridge.
+  final HomeWidgetBridge? widgetBridge;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -58,6 +70,9 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final SimRepository _repo = widget.repository ?? SimRepository();
+  late final HomeWidgetBridge _widgetBridge =
+      widget.widgetBridge ?? HomeWidgetBridge();
+  String? _pendingWidgetCardId;
   final _globe = GlobeController();
   final _search = TextEditingController();
   final _mobileScroll = ScrollController();
@@ -119,6 +134,18 @@ class _HomePageState extends State<HomePage> {
         _toast('已拦截 ${errors.length} 张非法卡片（${errors.first}），'
             '原始记录已隔离保存，未写入卡库');
       }
+      _widgetBridge.sync(cards);
+      final pending = _pendingWidgetCardId;
+      if (pending != null) {
+        _pendingWidgetCardId = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openWidgetCard(pending);
+        });
+      }
+    });
+    _widgetBridge.listenOpenCard(_openWidgetCard);
+    _widgetBridge.consumeInitialCardId().then((id) {
+      if (id != null && mounted) _openWidgetCard(id);
     });
     SharedPreferences.getInstance().then((p) {
       final v = p.getBool(privacyPrefsKey) ?? false;
@@ -144,11 +171,22 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _widgetBridge.dispose();
     _globe.dispose();
     _search.dispose();
     _mobileScroll.dispose();
     _desktopScroll.dispose();
     super.dispose();
+  }
+
+  void _openWidgetCard(String cardId) {
+    if (_loading) {
+      _pendingWidgetCardId = cardId;
+      return;
+    }
+    final target = _cards.where((c) => c.id == cardId).firstOrNull;
+    if (target == null) return;
+    _focusCard(target);
   }
 
   Medium get _selectedMedium =>
@@ -282,6 +320,7 @@ class _HomePageState extends State<HomePage> {
           _archive = archive;
         });
       }
+      _widgetBridge.sync(cards);
       return true;
     });
     _writes = result;
@@ -609,6 +648,7 @@ class _HomePageState extends State<HomePage> {
         onSelectCountry: _selectCountry,
         onGlobeCountryTap: _onGlobeCountry,
         onCheckIn: _checkIn,
+        onAddCard: () => _openForm(),
       ));
 
   void _openBackup() => Navigator.of(context).push(MaterialPageRoute(
@@ -762,15 +802,14 @@ class _HomePageState extends State<HomePage> {
 
   void _jumpTo(int i) {
     final ctx = _sectionKeys[i].currentContext;
+    final duration = Motion.of(context, Motion.long);
     setState(() => _section = i);
     if (i == 0) {
       _mobileScroll.animateTo(0,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeOutCubic);
+          duration: duration, curve: Motion.effectsSlowCurve);
     } else if (ctx != null) {
       Scrollable.ensureVisible(ctx,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeOutCubic);
+          duration: duration, curve: Motion.effectsSlowCurve);
     }
   }
 
@@ -881,8 +920,8 @@ class _HomePageState extends State<HomePage> {
                     _jumpTo(i);
                   },
                   child: AnimatedContainer(
-                    duration: Motion.of(context, Motion.medium),
-                    curve: const SpringCurve(),
+                    duration: Motion.of(context, Motion.short),
+                    curve: Motion.effectsFastCurve,
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     decoration: BoxDecoration(
                       color: _section == i
@@ -1024,9 +1063,7 @@ class _HomePageState extends State<HomePage> {
       _BentoTile(children: [
         const HudLabel('01 / Global Vault'),
         const SizedBox(height: 10),
-        Text('${_cards.length}',
-            style:
-                Hud.mono.copyWith(fontSize: 34, fontWeight: FontWeight.w900)),
+        Text('${_cards.length}', style: Hud.tileMetric.copyWith(fontSize: 26)),
         Text('$regions 个国家/地区 · $active 张在线 / ${_cards.length - active} 张待机',
             style: TextStyle(fontSize: 11, color: context.hud.muted)),
         const SizedBox(height: 12),
@@ -1055,7 +1092,15 @@ class _HomePageState extends State<HomePage> {
         HudLabel('02 / Deadline Shield', color: context.hud.rose),
         const SizedBox(height: 10),
         if (urgent == null)
-          Text('暂无卡片', style: TextStyle(color: context.hud.dim))
+          HudEmptyState(
+            key: const Key('shield-empty'),
+            compact: true,
+            title: '暂无待保号卡片',
+            message: '新增带保号周期的卡即可自动开启倒计时守护。',
+            primaryLabel: '新增 SIM',
+            primaryKey: const Key('shield-empty-add'),
+            onPrimary: () => _openForm(),
+          )
         else ...[
           Row(children: [
             CountdownRing(card: urgent, size: 40),
@@ -1067,8 +1112,8 @@ class _HomePageState extends State<HomePage> {
                       fontSize: 15, fontWeight: FontWeight.w800)),
             ),
             Text('${urgent.daysRemaining()}d',
-                style: Hud.mono.copyWith(
-                    fontSize: 26,
+                style: Hud.cardDays.copyWith(
+                    fontSize: 24,
                     fontWeight: FontWeight.w900,
                     color: context.hud.tierColor(urgent.urgency()))),
           ]),
@@ -1101,8 +1146,7 @@ class _HomePageState extends State<HomePage> {
             color: context.hud.emerald),
         const SizedBox(height: 10),
         Text('¥${monthly.toStringAsFixed(2)}',
-            style:
-                Hud.mono.copyWith(fontSize: 30, fontWeight: FontWeight.w900)),
+            style: Hud.tileMetric.copyWith(fontSize: 24)),
         Text('/ 月 · 年化 ¥${(monthly * 12).toStringAsFixed(2)}',
             style: TextStyle(fontSize: 11, color: context.hud.muted)),
         const SizedBox(height: 12),
@@ -1197,11 +1241,11 @@ class _HomePageState extends State<HomePage> {
     final hasPostpaid = _cards.any((c) => c.planType == PlanType.postpaid);
     if (!hasPostpaid && kinds.length < 2) return const SizedBox.shrink();
     Widget chip(Key key, String label, bool selected, VoidCallback onTap) =>
-        ChoiceChip(
+        MorphFilterChip(
           key: key,
-          label: Text(label),
+          label: label,
           selected: selected,
-          onSelected: (_) {
+          onTap: () {
             Haptics.tick();
             setState(onTap);
           },
@@ -1228,11 +1272,11 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.only(top: 8),
       child: Wrap(spacing: 6, runSpacing: 6, children: [
         for (final t in [null, ...tags])
-          ChoiceChip(
+          MorphFilterChip(
             key: Key('$keyPrefix-${t ?? 'all'}'),
-            label: Text(t == null ? '全部标签' : '#$t'),
+            label: t == null ? '全部标签' : '#$t',
             selected: _tag == t,
-            onSelected: (_) {
+            onTap: () {
               Haptics.tick();
               setState(() => _tag = t);
             },
@@ -1420,8 +1464,15 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 6),
       if (events.isEmpty)
-        Text('未来 $riverDays 天没有到期或提醒',
-            style: TextStyle(fontSize: 11, color: h.dim))
+        HudEmptyState(
+          key: const Key('river-empty'),
+          compact: true,
+          title: '未来 $riverDays 天暂无到期事件',
+          message: '所有已追踪卡片都在安全期内，可随时录入新卡。',
+          primaryLabel: '新增 SIM',
+          primaryKey: const Key('river-empty-add'),
+          onPrimary: () => _openForm(),
+        )
       else
         SizedBox(
           height: 56,
@@ -1500,7 +1551,7 @@ class _HomePageState extends State<HomePage> {
     final ctx = _cardKeys[card.id]?.currentContext;
     if (ctx != null && ctx.mounted) {
       await Scrollable.ensureVisible(ctx,
-          alignment: .2, duration: duration, curve: Curves.easeOutCubic);
+          alignment: .2, duration: duration, curve: Motion.effectsCurve);
     }
     await Future<void>.delayed(const Duration(seconds: 2));
     if (mounted && _focused == card.id) setState(() => _focused = null);
@@ -1664,13 +1715,29 @@ class _HomePageState extends State<HomePage> {
   Widget _gallery(List<SimCard> cards) {
     if (_cards.isEmpty) return _emptyVault();
     if (cards.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(children: [
-          Icon(Icons.filter_alt_off_outlined, size: 48, color: context.hud.dim),
-          const SizedBox(height: 8),
-          Text('当前筛选无卡片', style: TextStyle(color: context.hud.muted)),
-        ]),
+      return HudEmptyState(
+        key: const Key('empty-filtered'),
+        title: '当前筛选无匹配卡片',
+        message: '调整筛选条件或清空搜索，也可以直接录入一张新卡。',
+        primaryLabel: '新增 SIM',
+        primaryKey: const Key('filtered-empty-add'),
+        onPrimary: () => _openForm(),
+        secondaryActions: [
+          OutlinedButton.icon(
+            key: const Key('filtered-empty-reset'),
+            onPressed: () => setState(() {
+              _mediaFilter = null;
+              _country = null;
+              _slot = null;
+              _tag = null;
+              _planFilter = null;
+              _kindFilter = null;
+              _search.clear();
+            }),
+            icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
+            label: const Text('清空筛选'),
+          ),
+        ],
       );
     }
     final arranged = _arrange(cards);
@@ -1831,11 +1898,16 @@ class _HomePageState extends State<HomePage> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             AnimatedContainer(
               duration: Motion.of(context, Motion.short),
+              curve: Motion.spatialFastCurve,
               width: on ? 18 : 7,
               height: 7,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                color: on ? h.sky : h.dim.withValues(alpha: .6),
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.micro),
+                curve: Motion.effectsFastCurve,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                  color: on ? h.sky : h.dim.withValues(alpha: .6),
+                ),
               ),
             ),
             const SizedBox(width: 6),
@@ -1882,8 +1954,11 @@ class _HomePageState extends State<HomePage> {
                       begin: Offset(fromRight ? .25 : -.25, 0),
                       end: Offset.zero)
                   .animate(
-                      CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-              child: FadeTransition(opacity: a, child: child),
+                      CurvedAnimation(parent: a, curve: Motion.spatialCurve)),
+              child: FadeTransition(
+                  opacity:
+                      CurvedAnimation(parent: a, curve: Motion.effectsCurve),
+                  child: child),
             );
           },
           layoutBuilder: (current, previous) => Stack(
@@ -1959,10 +2034,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 8),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(days < 0 ? '过期 ${-days} 天' : '剩 $days 天',
-                  style: Hud.mono.copyWith(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: color)),
+                  style: Hud.cardDays.copyWith(fontSize: 12.5, color: color)),
               Text(DateFormat('MM-dd').format(c.effectiveDeadline),
                   style: Hud.mono.copyWith(fontSize: 10.5, color: h.dim)),
             ]),
@@ -1990,10 +2062,13 @@ class _HomePageState extends State<HomePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (due.isEmpty && arranged.expired.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text('没有需要续费的卡',
-                textAlign: TextAlign.center, style: TextStyle(color: h.muted)),
+          HudEmptyState(
+            key: const Key('empty-renewal'),
+            title: '没有需要续费的卡',
+            message: '当前没有开启保号或套餐到期追踪的卡片，新增一张即可自动提醒。',
+            primaryLabel: '新增 SIM',
+            primaryKey: const Key('renewal-empty-add'),
+            onPrimary: () => _openForm(),
           ),
         for (final c in due) row(c),
         if (arranged.expired.isNotEmpty) ...[
@@ -2010,61 +2085,27 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// First run / everything archived: a preview of what a card looks like
-  /// and the three ways to get started.
-  Widget _emptyVault() {
-    final h = context.hud;
-    final sample = buildSeedCards(DateTime.now()).first;
-    return Padding(
-      key: const Key('empty-vault'),
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Column(children: [
-        SizedBox(
-          width: 340,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: .55,
-              child: FlipSimCard(
-                  card: sample,
-                  onCheckIn: () {},
-                  onEdit: () {},
-                  onDelete: () {},
-                  onExportIcs: () {}),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text('卡库还是空的',
-            style: TextStyle(
-                fontSize: 18, fontWeight: FontWeight.w800, color: h.fg)),
-        const SizedBox(height: 6),
-        Text('录入第一张卡，地球、雷达和 15 槽矩阵就会亮起来',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: h.muted)),
-        const SizedBox(height: 16),
-        Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            alignment: WrapAlignment.center,
-            children: [
-              FilledButton.icon(
-                  key: const Key('empty-add'),
-                  onPressed: () => _openForm(),
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加第一张卡')),
-              OutlinedButton.icon(
-                  key: const Key('empty-import'),
-                  onPressed: _openBackup,
-                  icon: const Icon(Icons.data_object),
-                  label: const Text('从 JSON 备份导入')),
-              TextButton(
-                  key: const Key('empty-samples'),
-                  onPressed: () => _persist((_) => _freshSamples()),
-                  child: const Text('载入示例卡')),
-            ]),
-      ]),
-    );
-  }
+  /// First run / everything archived: dot-matrix globe + Bento illustration
+  /// with one-sentence guidance and direct actions (never a dead end).
+  Widget _emptyVault() => HudEmptyState(
+        key: const Key('empty-vault'),
+        title: '卡库还是空的',
+        message: '录入第一张卡，点阵地球、雷达和 15 槽载体矩阵就会亮起来。',
+        primaryLabel: '添加第一张卡',
+        primaryKey: const Key('empty-add'),
+        onPrimary: () => _openForm(),
+        secondaryActions: [
+          OutlinedButton.icon(
+              key: const Key('empty-import'),
+              onPressed: _openBackup,
+              icon: const Icon(Icons.data_object),
+              label: const Text('从 JSON 备份导入')),
+          TextButton(
+              key: const Key('empty-samples'),
+              onPressed: () => _persist((_) => _freshSamples()),
+              child: const Text('载入示例卡')),
+        ],
+      );
 
   /// Sample cards with ids that don't collide with archived cards, so
   /// reloading samples never hides an archived card's history.
@@ -2094,12 +2135,14 @@ class _HomePageState extends State<HomePage> {
         children: [
           AnimatedSwitcher(
             duration: Motion.of(context, Motion.long),
-            switchInCurve: const SpringCurve(Motion.flipSpring, .48),
-            switchOutCurve: Curves.easeIn,
             transitionBuilder: (child, a) => SizeTransition(
-                sizeFactor: a,
+                sizeFactor:
+                    CurvedAnimation(parent: a, curve: Motion.spatialSlowCurve),
                 axisAlignment: -1,
-                child: FadeTransition(opacity: a, child: child)),
+                child: FadeTransition(
+                    opacity:
+                        CurvedAnimation(parent: a, curve: Motion.effectsCurve),
+                    child: child)),
             child: KeyedSubtree(key: ValueKey(open.id), child: _flipCard(open)),
           ),
           const SizedBox(height: 10),
@@ -2165,9 +2208,8 @@ class _HomePageState extends State<HomePage> {
                   : days < 0
                       ? '过期 ${-days} 天'
                       : '剩 $days 天',
-              style: Hud.mono.copyWith(
+              style: Hud.cardDays.copyWith(
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
                   color: c.hasDeadline ? p.tierColor(c.urgency()) : p.muted)),
           const SizedBox(width: 10),
           CountdownRing(card: c, size: 38, palette: p, showTier: false),
@@ -2204,10 +2246,8 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Text(d < 0 ? '已过期 ${-d} 天' : '剩 $d 天',
                       key: const Key('hero-days'),
-                      style: Hud.mono.copyWith(
-                          fontSize: compact ? 24 : 28,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
+                      style: Hud.heroDays.copyWith(
+                          fontSize: compact ? 30 : 36,
                           color: h.tierColor(soon.urgency()))),
                   Text('${soon.carrierName} · ${soon.actionVerb}',
                       style: TextStyle(
@@ -2224,14 +2264,13 @@ class _HomePageState extends State<HomePage> {
           ]),
         ),
         const SizedBox(width: 8),
-        Pressable(
-          child: FilledButton.tonal(
-            key: const Key('hero-checkin'),
-            style: FilledButton.styleFrom(
-                minimumSize: const Size(Hud.minTap, Hud.minTap)),
-            onPressed: () => _checkIn(soon),
-            child: const Text('打卡'),
-          ),
+        CheckInMorphButton(
+          key: const Key('hero-checkin'),
+          hero: true,
+          checkedIn: isCheckedInToday(soon),
+          label: '打卡',
+          checkedLabel: '已打卡',
+          onTap: () => _checkIn(soon),
         ),
       ]),
     );
@@ -2293,7 +2332,8 @@ class _SkeletonState extends State<_Skeleton>
         );
     return FadeTransition(
       key: const Key('skeleton'),
-      opacity: Tween(begin: .45, end: 1.0).animate(_c),
+      opacity: Tween(begin: .45, end: 1.0)
+          .animate(CurvedAnimation(parent: _c, curve: Motion.effectsSlowCurve)),
       child: ListView(
           physics: const NeverScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
