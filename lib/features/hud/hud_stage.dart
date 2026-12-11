@@ -8,6 +8,7 @@ import '../globe/country_meta.dart';
 import '../globe/globe_controller.dart';
 import '../globe/topojson.dart';
 import '../cards/brand.dart';
+import 'empty_state.dart';
 import 'hud_theme.dart';
 
 /// Builds one globe node per country that has (filtered) cards. Positions come
@@ -70,6 +71,7 @@ class HudStage extends StatelessWidget {
     required this.onSelectCountry,
     required this.onGlobeCountryTap,
     required this.onCheckIn,
+    this.onAddCard,
   });
 
   final List<SimCard> allCards;
@@ -84,6 +86,7 @@ class HudStage extends StatelessWidget {
   final void Function(String? iso2, String name, double lon, double lat)
       onGlobeCountryTap;
   final ValueChanged<SimCard> onCheckIn;
+  final VoidCallback? onAddCard;
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +130,9 @@ class HudStage extends StatelessWidget {
                       SizedBox(
                         width: 340,
                         child: _RadarDrawer(
-                            cards: filteredCards, onCheckIn: onCheckIn),
+                            cards: filteredCards,
+                            onCheckIn: onCheckIn,
+                            onAddCard: onAddCard),
                       ),
                     ],
                   ]),
@@ -136,7 +141,10 @@ class HudStage extends StatelessWidget {
               const SizedBox(height: 12),
               SizedBox(
                 height: 320,
-                child: _RadarDrawer(cards: filteredCards, onCheckIn: onCheckIn),
+                child: _RadarDrawer(
+                    cards: filteredCards,
+                    onCheckIn: onCheckIn,
+                    onAddCard: onAddCard),
               ),
             ],
           ]),
@@ -179,7 +187,10 @@ class HudStage extends StatelessWidget {
               cards: filteredCards),
           const SizedBox(height: 10),
           _RadarDrawer(
-              cards: filteredCards, onCheckIn: onCheckIn, compact: true),
+              cards: filteredCards,
+              onCheckIn: onCheckIn,
+              onAddCard: onAddCard,
+              compact: true),
         ]),
       ),
     );
@@ -594,12 +605,16 @@ class _GlobeControls extends StatelessWidget {
 
 class _RadarDrawer extends StatelessWidget {
   const _RadarDrawer(
-      {required this.cards, required this.onCheckIn, this.compact = false});
+      {required this.cards,
+      required this.onCheckIn,
+      this.onAddCard,
+      this.compact = false});
 
   final bool compact;
 
   final List<SimCard> cards;
   final ValueChanged<SimCard> onCheckIn;
+  final VoidCallback? onAddCard;
 
   @override
   Widget build(BuildContext context) {
@@ -674,11 +689,15 @@ class _RadarDrawer extends StatelessWidget {
         const SizedBox(height: 10),
         if (compact)
           sorted.isEmpty
-              ? Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                      child: Text('当前筛选无卡片',
-                          style: TextStyle(color: context.hud.dim))))
+              ? HudEmptyState(
+                  key: const Key('radar-empty'),
+                  compact: true,
+                  title: '当前筛选无卡片',
+                  message: '放宽介质或国家筛选，或直接新增一张卡。',
+                  primaryLabel: onAddCard == null ? null : '新增 SIM',
+                  primaryKey: const Key('radar-empty-add'),
+                  onPrimary: onAddCard,
+                )
               : Column(children: [
                   for (final c in sorted)
                     Padding(
@@ -689,8 +708,16 @@ class _RadarDrawer extends StatelessWidget {
           Expanded(
             child: sorted.isEmpty
                 ? Center(
-                    child: Text('当前筛选无卡片',
-                        style: TextStyle(color: context.hud.dim)))
+                    child: HudEmptyState(
+                      key: const Key('radar-empty'),
+                      compact: true,
+                      title: '当前筛选无卡片',
+                      message: '放宽介质或国家筛选，或直接新增一张卡。',
+                      primaryLabel: onAddCard == null ? null : '新增 SIM',
+                      primaryKey: const Key('radar-empty-add'),
+                      onPrimary: onAddCard,
+                    ),
+                  )
                 : ListView.separated(
                     itemCount: sorted.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),

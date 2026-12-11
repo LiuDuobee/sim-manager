@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
-/// Motion design tokens shared by the whole app.
+/// Motion design tokens shared by the whole app (Material 3 Expressive).
 ///
-/// Durations follow one ladder (micro-interactions 150–200 ms, transitions
-/// 300–500 ms); anything a finger can touch moves on a spring so it can be
-/// interrupted and keeps its velocity. Everything collapses to instant when
-/// the platform asks for reduced motion.
+/// Physics is split into two strict schemes:
+/// - **Spatial** (position, size, shape, scale, rotation): under-damped
+///   springs (`ζ < 1`) that may overshoot gently and settle naturally.
+/// - **Effects** (colour, opacity, scrims, scroll deceleration): critically
+///   damped springs (`ζ = 1`, `damping = 2 * sqrt(mass * stiffness)`) that
+///   never overshoot.
+///
+/// Everything collapses to instant when the platform asks for reduced motion.
 abstract final class Motion {
   static const micro = Duration(milliseconds: 160);
   static const short = Duration(milliseconds: 200);
@@ -18,13 +22,43 @@ abstract final class Motion {
   static const detailDelay = Duration(milliseconds: 90);
   static const pressScale = .97;
 
-  /// Card flip, card stack pull-out: slightly under-damped, settles < 650 ms.
-  static const flipSpring =
-      SpringDescription(mass: 1, stiffness: 120, damping: 17);
+  // ── Spatial springs (under-damped, ζ < 1, may overshoot) ──────────────────
 
-  /// Dock indicator, stamp: snappier.
+  /// Fast spatial spring (`ζ ≈ 0.71`): press scale, chip & button shape morph.
+  static const spatialFast =
+      SpringDescription(mass: 1, stiffness: 800, damping: 40);
+
+  /// Default spatial spring (`ζ ≈ 0.67`): pager slide, stamp land, card stack.
   static const snapSpring =
       SpringDescription(mass: 1, stiffness: 380, damping: 26);
+  static const spatialDefault = snapSpring;
+
+  /// Slow expressive spatial spring (`ζ ≈ 0.78`): 3D card flip, globe flyTo.
+  static const flipSpring =
+      SpringDescription(mass: 1, stiffness: 120, damping: 17);
+  static const spatialSlow = flipSpring;
+
+  static const spatialFastCurve = SpringCurve(spatialFast, .28);
+  static const spatialCurve = SpringCurve(spatialDefault, .45);
+  static const spatialSlowCurve = SpringCurve(spatialSlow, .65);
+
+  // ── Effects springs (critically damped, ζ = 1, zero overshoot) ────────────
+
+  /// Fast effects spring (`ω = 40`, `ζ = 1`): colour/border/opacity toggles.
+  static const effectsFast =
+      SpringDescription(mass: 1, stiffness: 1600, damping: 80);
+
+  /// Default effects spring (`ω = 30`, `ζ = 1`): fades, ring arc, highlights.
+  static const effectsDefault =
+      SpringDescription(mass: 1, stiffness: 900, damping: 60);
+
+  /// Slow effects spring (`ω = 20`, `ζ = 1`): long fades and scroll settle.
+  static const effectsSlow =
+      SpringDescription(mass: 1, stiffness: 400, damping: 40);
+
+  static const effectsFastCurve = SpringCurve(effectsFast, .20);
+  static const effectsCurve = SpringCurve(effectsDefault, .32);
+  static const effectsSlowCurve = SpringCurve(effectsSlow, .48);
 
   /// Globe fling deceleration (FrictionSimulation drag coefficient).
   static const globeFriction = .06;
@@ -37,7 +71,7 @@ abstract final class Motion {
 }
 
 /// A [Curve] that follows a spring from 0 to 1, normalised to the animation
-/// length and snapped to exactly 1 at the end — for duration-based APIs that
+/// length and snapped to exact endpoints — for duration-based APIs that
 /// should still land like a spring.
 class SpringCurve extends Curve {
   const SpringCurve([this.spring = Motion.snapSpring, this.seconds = .65]);
@@ -46,8 +80,11 @@ class SpringCurve extends Curve {
   final double seconds;
 
   @override
-  double transformInternal(double t) =>
-      t >= 1 ? 1 : SpringSimulation(spring, 0, 1, 0).x(t * seconds);
+  double transformInternal(double t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    return SpringSimulation(spring, 0, 1, 0).x(t * seconds);
+  }
 }
 
 /// Haptic feedback ladder. Devices without a vibrator ignore these; every
@@ -81,7 +118,7 @@ class _PressableState extends State<Pressable> {
     final scaled = AnimatedScale(
       scale: _down ? Motion.pressScale : 1,
       duration: Motion.of(context, Motion.micro),
-      curve: Curves.easeOut,
+      curve: Motion.spatialFastCurve,
       child: widget.child,
     );
     return Listener(

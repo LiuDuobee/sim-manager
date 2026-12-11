@@ -5,10 +5,13 @@ import 'package:flutter/physics.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/sim_card.dart';
+import '../hud/empty_state.dart';
 import '../hud/hud_theme.dart';
 import '../hud/motion.dart';
+import '../hud/shape_controls.dart';
 import '../bento/medium_scope.dart';
 import 'brand.dart';
+import 'holo_sheen.dart';
 import 'keepalive_section.dart';
 import 'lifeline.dart';
 import 'region_flag.dart';
@@ -110,10 +113,22 @@ class FlipSimCardState extends State<FlipSimCard>
       AnimationController.unbounded(vsync: this);
   late final AnimationController _stamp = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1600));
+  final ValueNotifier<Offset?> _holoPointer = ValueNotifier<Offset?>(null);
   bool _secretsVisible = false;
   bool _flipped = false;
 
   bool get isFlipped => _flipped;
+
+  void _updateHolo(Offset localPosition) {
+    if (Motion.reduced(context)) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    _holoPointer.value = normalizeCardPointer(localPosition, box.size);
+  }
+
+  void _clearHolo() {
+    if (_holoPointer.value != null) _holoPointer.value = null;
+  }
 
   void toggle() {
     _flipped = !_flipped;
@@ -150,6 +165,7 @@ class FlipSimCardState extends State<FlipSimCard>
   void dispose() {
     _flip.dispose();
     _stamp.dispose();
+    _holoPointer.dispose();
     super.dispose();
   }
 
@@ -173,10 +189,11 @@ class FlipSimCardState extends State<FlipSimCard>
 
   Widget _build(BuildContext context) {
     final card = widget.card;
+    final reduced = Motion.reduced(context);
     final border = widget.highlighted
         ? context.hud.amber
         : Colors.white.withValues(alpha: .14);
-    return GestureDetector(
+    Widget body = GestureDetector(
       onTap: toggle,
       child: AnimatedBuilder(
         animation: _flip,
@@ -228,9 +245,22 @@ class FlipSimCardState extends State<FlipSimCard>
                           : const [Color(0xFF0F172A), Color(0xFF020617)],
                     ),
                   ),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                   child: Stack(fit: StackFit.expand, children: [
-                    face,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                      child: face,
+                    ),
+                    if (!reduced)
+                      ValueListenableBuilder<Offset?>(
+                        valueListenable: _holoPointer,
+                        builder: (context, ptr, _) => HoloSheenOverlay(
+                          key: Key('holo-sheen-${card.id}'),
+                          tilt: holoSheenFor(
+                            pointerNorm: ptr,
+                            flipProgress: _flip.value,
+                          ),
+                        ),
+                      ),
                     if (showFront)
                       _Stamp(animation: _stamp, key: Key('stamp-${card.id}')),
                   ]),
@@ -241,6 +271,20 @@ class FlipSimCardState extends State<FlipSimCard>
         },
       ),
     );
+    if (!reduced) {
+      body = MouseRegion(
+        onHover: (e) => _updateHolo(e.localPosition),
+        onExit: (_) => _clearHolo(),
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerMove: (e) => _updateHolo(e.localPosition),
+          onPointerUp: (_) => _clearHolo(),
+          onPointerCancel: (_) => _clearHolo(),
+          child: body,
+        ),
+      );
+    }
+    return body;
   }
 }
 
@@ -487,9 +531,8 @@ class _Front extends StatelessWidget {
                 ? '${tier.code} · ${days < 0 ? '已过期 ${-days}' : '剩 $days'} 天'
                 : '—',
             key: Key('days-${card.id}'),
-            style: Hud.mono.copyWith(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
+            style: Hud.cardDays.copyWith(
+                fontSize: 12,
                 color: card.hasDeadline ? color : context.hud.muted)),
       ]),
       const SizedBox(height: 5),
@@ -503,8 +546,11 @@ class _Front extends StatelessWidget {
       ),
       const SizedBox(height: 10),
       Row(children: [
-        _smallButton('保号打卡', onCheckIn,
-            key: Key('checkin-${card.id}'), color: context.hud.emerald),
+        CheckInMorphButton(
+            key: Key('checkin-${card.id}'),
+            checkedIn: isCheckedInToday(card),
+            onTap: onCheckIn,
+            color: context.hud.emerald),
         const SizedBox(width: 6),
         _smallButton(
             '出示',
@@ -625,8 +671,11 @@ class _Back extends StatelessWidget {
                 maxLines: 1),
           ]))),
       Wrap(spacing: 6, runSpacing: Hud.isCompact(context) ? 0 : 6, children: [
-        _smallButton('保号打卡', onCheckIn,
-            key: Key('back-checkin-${card.id}'), color: context.hud.emerald),
+        CheckInMorphButton(
+            key: Key('back-checkin-${card.id}'),
+            checkedIn: isCheckedInToday(card),
+            onTap: onCheckIn,
+            color: context.hud.emerald),
         _smallButton('导出 .ics', onExportIcs,
             key: Key('ics-${card.id}'), color: context.hud.sky),
         if (onSmsRenewal != null)
@@ -670,12 +719,15 @@ class PassportPage extends StatelessWidget {
     Widget rise(int i, Widget child) => TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration: Motion.of(context, Motion.long),
-          curve: Interval((.12 * i).clamp(0, .6).toDouble(), 1,
-              curve: Curves.easeOutCubic),
-          builder: (context, t, child) => Opacity(
-              opacity: t,
-              child: Transform.translate(
-                  offset: Offset(0, 12 * (1 - t)), child: child)),
+          curve: Interval((.12 * i).clamp(0, .6).toDouble(), 1),
+          builder: (context, t, child) {
+            final spatial = Motion.spatialCurve.transform(t);
+            final effect = Motion.effectsCurve.transform(t);
+            return Opacity(
+                opacity: effect,
+                child: Transform.translate(
+                    offset: Offset(0, 12 * (1 - spatial)), child: child));
+          },
           child: child,
         );
     return Scaffold(
@@ -718,7 +770,12 @@ class PassportPage extends StatelessWidget {
         HudLabel('时间线 · ${card.events.length} 条', color: h.muted),
         const SizedBox(height: 10),
         if (card.events.isEmpty)
-          Text('暂无记录', style: TextStyle(color: h.dim))
+          const HudEmptyState(
+            key: Key('passport-empty'),
+            compact: true,
+            title: '暂无续费记录',
+            message: '完成一次保号打卡或短信录入后，时间线会自动记录。',
+          )
         else
           for (final (i, e) in card.events.indexed)
             rise(
@@ -759,7 +816,7 @@ class _Stamp extends StatelessWidget {
 
   final Animation<double> animation;
 
-  static const _land = SpringCurve(Motion.snapSpring, .5);
+  static const _land = Motion.spatialCurve;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -769,7 +826,9 @@ class _Stamp extends StatelessWidget {
             final t = animation.value;
             if (t == 0 || t == 1) return const SizedBox.shrink();
             final land = _land.transform((t / .3).clamp(0.0, 1.0));
-            final fade = t < .75 ? 1.0 : 1 - (t - .75) / .25;
+            final fade = t < .75
+                ? 1.0
+                : 1 - Motion.effectsFastCurve.transform((t - .75) / .25);
             final ripple = (t / .5).clamp(0.0, 1.0);
             const color = Color(0xFF34D399);
             return Opacity(

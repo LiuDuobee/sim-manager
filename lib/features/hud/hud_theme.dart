@@ -6,9 +6,40 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/sim_card.dart';
+import 'motion.dart';
 
 class Hud {
-  static const mono = TextStyle(fontFamily: 'monospace', letterSpacing: .4);
+  static const mono = TextStyle(
+    fontFamily: 'monospace',
+    letterSpacing: .4,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Hero countdown readout: the single largest, heaviest tabular numeral on
+  /// the home screen (emphasis budget).
+  static const heroDays = TextStyle(
+    fontFamily: 'monospace',
+    letterSpacing: -.4,
+    height: 1.05,
+    fontWeight: FontWeight.w900,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Secondary Bento tile metric (calm, stepped down below [heroDays]).
+  static const tileMetric = TextStyle(
+    fontFamily: 'monospace',
+    letterSpacing: .2,
+    fontWeight: FontWeight.w800,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Card-level and list-level remaining-days countdown readout.
+  static const cardDays = TextStyle(
+    fontFamily: 'monospace',
+    letterSpacing: .3,
+    fontWeight: FontWeight.w800,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
 
   /// Below this logical width the app uses the phone layout.
   static const compactWidth = 600.0;
@@ -522,46 +553,61 @@ class HudPill extends StatelessWidget {
   final int? count;
   final Color? color;
 
+  static const double unselectedRadius = 10.0;
+  static const double selectedRadius = 24.0;
+
   @override
   Widget build(BuildContext context) {
     final compact = Hud.isCompact(context);
     final h = context.hud;
     final color = this.color ?? h.sky;
-    final pill = AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      padding: EdgeInsets.symmetric(
-          horizontal: compact ? 14 : 12, vertical: compact ? 9 : 6),
-      decoration: BoxDecoration(
-        color: selected ? color : h.well,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-            color: selected
-                ? color
-                : (h.isDark ? const Color(0x1FFFFFFF) : h.wellEdge)),
-        boxShadow: selected
-            ? [BoxShadow(color: color.withValues(alpha: .35), blurRadius: 12)]
-            : null,
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(label,
-            style: TextStyle(
-                fontSize: compact ? 13 : 12,
-                fontWeight: FontWeight.w700,
-                color: selected ? h.onAccent : h.fg)),
-        if (count != null) ...[
-          const SizedBox(width: 6),
-          Text('$count',
-              style: Hud.mono.copyWith(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? h.onAccent : h.muted)),
-        ],
-      ]),
-    );
-    return InkWell(
-      customBorder: const StadiumBorder(),
-      onTap: onTap,
-      child: TapTarget(enabled: compact, child: pill),
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: selected ? selectedRadius : unselectedRadius),
+      duration: Motion.of(context, Motion.short),
+      curve: Motion.spatialFastCurve,
+      builder: (context, radius, _) {
+        final br = BorderRadius.circular(radius);
+        final pill = AnimatedContainer(
+          duration: Motion.of(context, Motion.micro),
+          curve: Motion.effectsFastCurve,
+          padding: EdgeInsets.symmetric(
+              horizontal: compact ? 14 : 12, vertical: compact ? 9 : 6),
+          decoration: BoxDecoration(
+            color: selected ? color : h.well,
+            borderRadius: br,
+            border: Border.all(
+                color: selected
+                    ? color
+                    : (h.isDark ? const Color(0x1FFFFFFF) : h.wellEdge)),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                        color: color.withValues(alpha: .35), blurRadius: 12)
+                  ]
+                : null,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: compact ? 13 : 12,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? h.onAccent : h.fg)),
+            if (count != null) ...[
+              const SizedBox(width: 6),
+              Text('$count',
+                  style: Hud.mono.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? h.onAccent : h.muted)),
+            ],
+          ]),
+        );
+        return InkWell(
+          borderRadius: br,
+          onTap: onTap,
+          child: TapTarget(enabled: compact, child: pill),
+        );
+      },
     );
   }
 }

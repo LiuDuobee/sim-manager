@@ -12,6 +12,37 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetCardId: String? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractWidgetCardId(intent)?.let { pendingWidgetCardId = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val cardId = extractWidgetCardId(intent) ?: return
+        val ch = widgetChannel
+        if (ch != null) {
+            ch.invokeMethod("openCard", cardId)
+        } else {
+            pendingWidgetCardId = cardId
+        }
+    }
+
+    private fun extractWidgetCardId(intent: Intent?): String? {
+        if (intent == null) return null
+        val fromExtra = intent.getStringExtra(SimVaultWidgetProvider.EXTRA_CARD_ID)
+        if (!fromExtra.isNullOrBlank()) return fromExtra
+        val data = intent.data
+        if (data?.scheme == "simvault" && data.host == "card") {
+            return data.lastPathSegment?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "simvault/update")
@@ -24,6 +55,26 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        widgetChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "simvault/widget"
+        ).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updateSnapshot" -> {
+                        val json = call.argument<String>("json") ?: "{}"
+                        SimVaultWidgetProvider.saveAndRefresh(applicationContext, json)
+                        result.success(null)
+                    }
+                    "initialCardId" -> {
+                        val id = pendingWidgetCardId
+                        pendingWidgetCardId = null
+                        result.success(id)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     /** "started", "needsPermission" (system settings opened) or "failed". */

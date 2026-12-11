@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../models/medium.dart';
 import '../../services/estk_slots.dart';
 import '../hud/hud_theme.dart';
+import '../hud/motion.dart';
+import '../hud/shape_controls.dart';
 
 /// Medium matrix: one tab per medium (eSTK, 9eSIM, built-in eSIM…), each
 /// rendering its own capacity as 5-column slots driven by the card list.
@@ -78,7 +80,9 @@ class EstkMatrixCard extends StatelessWidget {
       _grid(context),
       const SizedBox(height: 4),
       AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
+        duration: Motion.of(context, Motion.micro),
+        switchInCurve: Motion.effectsFastCurve,
+        switchOutCurve: Motion.effectsFastCurve,
         child: selected == null
             ? Text(
                 layout.overflow.isEmpty
@@ -126,16 +130,14 @@ class EstkMatrixCard extends StatelessWidget {
                 for (final m in media)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
+                    child: MorphFilterChip(
                       key: Key('medium-tab-${m.id}'),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      labelStyle: const TextStyle(fontSize: 11),
-                      label: Text('${m.name} · ${m.capacity}'),
+                      compact: true,
+                      label: '${m.name} · ${m.capacity}',
                       selected: m.id == layout.medium.id,
-                      onSelected: onSelectMedium == null
+                      onTap: onSelectMedium == null
                           ? null
-                          : (_) => onSelectMedium!(m.id),
+                          : () => onSelectMedium!(m.id),
                     ),
                   ),
               ],
@@ -186,7 +188,8 @@ class EstkMatrixCard extends StatelessWidget {
         onLongPress: onRenameSlot == null ? null : () => onRenameSlot!(n),
         onSecondaryTap: onRenameSlot == null ? null : () => onRenameSlot!(n),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: Motion.of(context, Motion.micro),
+          curve: Motion.effectsFastCurve,
           height: compact ? Hud.minTap : 30,
           alignment: Alignment.center,
           decoration: BoxDecoration(

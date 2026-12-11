@@ -118,7 +118,7 @@ class CountdownRing extends StatelessWidget {
         child: TweenAnimationBuilder<double>(
           tween: Tween(end: progress),
           duration: Motion.of(context, Motion.long),
-          curve: Curves.easeOutCubic,
+          curve: Motion.effectsSlowCurve,
           builder: (context, v, _) => CustomPaint(
             painter: _RingPainter(
                 progress: v,
